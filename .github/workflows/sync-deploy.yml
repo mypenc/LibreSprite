@@ -51,17 +51,28 @@ jobs:
     runs-on: ubuntu-latest
     env:
       EMSDK_VERSION: 6.0.10
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.sync.outputs.sha }}
           submodules: recursive
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            .ccache
+            emsdk/upstream/emscripten/cache
+          key: build-6.0.10-${{ github.run_id }}
+          restore-keys: build-6.0.10-
       - name: Set version
         run: sed -i "s/\"local build\"/\"$(git rev-parse --short HEAD)\"/g" src/config.h
       - name: Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ libfreetype6-dev libgif-dev libgtest-dev libjpeg-dev libpixman-1-dev libpng-dev libsdl2-dev libsdl2-image-dev libtinyxml2-dev libwebp-dev libx11-dev libxcursor-dev ninja-build libnode-dev zlib1g-dev libarchive-dev libfuse2
+          sudo apt-get install -y ccache g++ libfreetype6-dev libgif-dev libgtest-dev libjpeg-dev libpixman-1-dev libpng-dev libsdl2-dev libsdl2-image-dev libtinyxml2-dev libwebp-dev libx11-dev libxcursor-dev ninja-build libnode-dev zlib1g-dev libarchive-dev libfuse2
           curl -fsSL -o /tmp/cmake.tar.gz https://github.com/Kitware/CMake/releases/download/v4.4.3/cmake-4.4.3-linux-x86_64.tar.gz
           sudo tar -xzf /tmp/cmake.tar.gz -C /usr/local --strip-components=1
       - name: Native build (generates sources and data)
@@ -70,7 +81,9 @@ jobs:
           ninja -C build libresprite
       - name: Web build
         run: |
-          git clone --depth 1 https://github.com/emscripten-core/emsdk.git
+          # a restored cache already created emsdk/, so clone aside and copy over
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git /tmp/emsdk
+          mkdir -p emsdk && cp -a /tmp/emsdk/. emsdk/
           ./emsdk/emsdk install $EMSDK_VERSION
           ./emsdk/emsdk activate $EMSDK_VERSION
           source emsdk/emsdk_env.sh
@@ -83,6 +96,14 @@ jobs:
             echo "::error::$(sed 's/%/%25/g' err.txt | awk '{printf "%s%%0A", $0}')"
             exit 1
           }
+      - name: Save build cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .ccache
+            emsdk/upstream/emscripten/cache
+          key: build-6.0.10-${{ github.run_id }}
       - name: Stage site
         run: |
           mkdir web
