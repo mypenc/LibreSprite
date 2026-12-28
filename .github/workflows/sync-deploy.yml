@@ -77,7 +77,12 @@ jobs:
           echo 'int main(){}' > /tmp/dummy.c
           emcc -O2 -pthread -sUSE_FREETYPE /tmp/dummy.c -o /tmp/dummy.js
           emcmake cmake -S emscripten -B emscripten/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          ninja -C emscripten/build
+          ninja -C emscripten/build 2>&1 | tee build.log || {
+            grep -E -A3 'error:|error [A-Z]|undefined symbol|FAILED' build.log | head -40 | cut -c1-600 > err.txt
+            tail -n 8 build.log | cut -c1-600 >> err.txt
+            echo "::error::$(sed 's/%/%25/g' err.txt | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
       - name: Stage site
         run: |
           mkdir web
